@@ -12,7 +12,7 @@ from .sequence import Sequence, StreamEvent
 
 
 class RequestTooLongError(ValueError):
-    """prompt + max_new_tokens exceeds the usable KV pool, or the prompt exceeds max_len."""
+    #prompt + max_new_tokens exceeds the usable KV pool, or the prompt exceeds max_len.
     pass
 
 
