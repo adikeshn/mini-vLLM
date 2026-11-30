@@ -1,0 +1,18 @@
+# downloaded checkpoints (Qwen2.5-0.5B is ~1 GB): never commit weights
+/Qwen*/
+*.safetensors
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# notebooks and editors
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store

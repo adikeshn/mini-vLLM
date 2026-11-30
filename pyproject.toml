@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minivllm"
+version = "0.1.0"
+description = "A from-scratch LLM serving engine: paged KV cache and continuous batching for Qwen2"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.1",
+    "safetensors",
+    "huggingface_hub",
+    "transformers",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools]
+packages = ["minivllm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
