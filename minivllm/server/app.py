@@ -4,6 +4,7 @@ import asyncio
 import threading
 import time
 import uuid
+import torch
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -125,6 +126,19 @@ def create_app(engine: Engine, model_name: str) -> FastAPI:
     def read_root():
         return {"message": "Mini-vLLM project built by Adikesh Nathan"}
 
+    # get peak GPU memory for benchmarking
+    @app.get("/stats")
+    async def stats(reset: bool = False):
+
+        if not torch.cuda.is_available():
+            return {"peak_gpu_memory_gb": None, "reserved_gpu_memory_gb": None}
+        
+        peak = torch.cuda.max_memory_allocated() / 1e9
+        if reset:
+            torch.cuda.reset_peak_memory_stats()
+
+        return {"peak_gpu_memory_gb": peak, "reserved_gpu_memory_gb": torch.cuda.memory_reserved() / 1e9}
+
     @app.get("/health")
     async def health():
         if engine.stop_flag.is_set():
@@ -230,36 +244,3 @@ def create_app(engine: Engine, model_name: str) -> FastAPI:
             router.unregister(seq_id)
 
     return app
-
-
-def main():
-    import torch
-    import uvicorn
-    from transformers import AutoTokenizer
-
-    from ..config import Config
-    from ..loader import download, load_model
-
-    parser = argparse.ArgumentParser(description="Serve a Qwen2 model with an OpenAI-compatible API")
-    parser.add_argument("--model", default="Qwen/Qwen2.5-0.5B", help="Hugging Face repo id")
-    parser.add_argument("--served-name", default=None, help="name clients pass as 'model' (default: repo name)")
-    parser.add_argument("--num-blocks", type=int, default=2048, help="KV cache blocks of 16 tokens each")
-    parser.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16", "float32"])
-    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8000)
-    args = parser.parse_args()
-
-    model_dir = download(args.model)
-    cfg = Config.from_json(f"{model_dir}/config.json")
-    model = load_model(model_dir, dtype=getattr(torch, args.dtype), device=args.device)
-    tokenizer = AutoTokenizer.from_pretrained(model_dir)
-
-    # max_len must match RoPE table length
-    engine = Engine(cfg, tokenizer, model, args.num_blocks, max_len=model.model.cos.shape[0])
-    app = create_app(engine, args.served_name or args.model.split("/")[-1])
-    uvicorn.run(app, host=args.host, port=args.port)
-
-
-if __name__ == "__main__":
-    main()
