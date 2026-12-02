@@ -17,7 +17,8 @@ class RequestTooLongError(ValueError):
 
 
 class Engine:
-    def __init__(self, cfg: Config, tokenizer, model, num_blocks, max_len=2048, decode_reserved=0.07, eos_id=151643):
+    def __init__(self, cfg: Config, tokenizer, model, num_blocks,
+                 max_len=2048, decode_reserved=0.07, eos_id=151643):
 
         self.model = model
         p = next(model.parameters())
@@ -138,7 +139,7 @@ class Engine:
             batch_metadata = metadata_list,
             offsets=offset,
             last_idx=last_idx,
-            positions=positions
+            positions=positions,
         )
 
         logits = self.model(stacked_tokens, metadata, self.pool, last_only=True)

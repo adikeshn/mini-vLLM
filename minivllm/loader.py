@@ -18,10 +18,10 @@ def download(repo_id: str = "Qwen/Qwen2.5-0.5B") -> str:
     )
     return path
 
-def load_model(model_dir: str, dtype: torch.dtype = torch.bfloat16,
+def load_model(model_dir: str, use_custom_kernels: bool, dtype: torch.dtype = torch.bfloat16,
                device: str = "cuda") -> Qwen2ForCausalLM:
     cfg = Config.from_json(f"{model_dir}/config.json")
-    model = Qwen2ForCausalLM(cfg)
+    model = Qwen2ForCausalLM(cfg, use_custom_kernel=use_custom_kernels)
 
     # read every .safetensors file into the model architecture
     state_dict = {}

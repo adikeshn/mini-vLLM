@@ -4,26 +4,34 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .kernels.rmsnorm import rmsnorm_triton
 from .cache import PagedKVPool
 from .config import Config
 from .metadata import ForwardMetadata
 
 
 class RMSNorm(nn.Module):
-    def __init__(self, dim: int, eps: float):
+    def __init__(self, dim: int, eps: float, use_custom_kernel: bool):
         super().__init__()
         self.eps = eps
         self.weight = nn.Parameter(torch.ones(dim))
+        self.use_custom_kernel = use_custom_kernel
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
 
+        if self.use_custom_kernel:
+            return rmsnorm_triton(x, self.weight, eps=self.eps)
+
+        return self.forward_torch(x)
+    
+    def forward_torch(self, x: torch.Tensor):
         # converting to fp32 for more precision, then converting back to bfloat for speed/memory saving
         orig_dtype = x.dtype
         x_fp32 = x.to(torch.float32)
-
+        
         rms = torch.sqrt(torch.mean(x_fp32 ** 2, dim=-1, keepdim=True) + self.eps)
         x_normed = (x_fp32 / rms).to(orig_dtype)
-
+        
         return x_normed * self.weight
 
 def precompute_rope(head_dim: int, max_len: int, theta: float) -> tuple[torch.Tensor, torch.Tensor]:
@@ -162,12 +170,14 @@ class MLP(nn.Module):
         return self.down_proj(self.silu(self.gate_proj(x)) * self.up_proj(x))
 
 class DecoderLayer(nn.Module):
-    def __init__(self, cfg: Config, layer_i: int):
+    def __init__(self, cfg: Config, layer_i: int, use_custom_kernel: bool):
         # input_layernorm, self_attn, post_attention_layernorm, mlp.
         super().__init__()
-        self.input_layernorm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps)
+        self.input_layernorm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps, 
+                                       use_custom_kernel=use_custom_kernel)
         self.self_attn = Attention(cfg)
-        self.post_attention_layernorm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps)
+        self.post_attention_layernorm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps, 
+                                                use_custom_kernel=use_custom_kernel)
         self.mlp = MLP(cfg)
         self.layer_i = layer_i
 
@@ -181,11 +191,12 @@ class Qwen2Model(nn.Module):
     cos: torch.Tensor
     sin: torch.Tensor
 
-    def __init__(self, cfg: Config, max_len: int = 2048):
+    def __init__(self, cfg: Config, use_custom_kernel: bool, max_len: int = 2048):
         super().__init__()
         self.embed_tokens = nn.Embedding(cfg.vocab_size, cfg.hidden_size)
-        self.layers = nn.ModuleList([DecoderLayer(cfg, i) for i in range(cfg.num_hidden_layers)])
-        self.norm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps)
+        self.layers = nn.ModuleList([DecoderLayer(cfg, i, use_custom_kernel) for i in range(cfg.num_hidden_layers)])
+        self.norm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps, 
+                            use_custom_kernel=use_custom_kernel)
 
         cos, sin = precompute_rope(cfg.head_dim, max_len, cfg.rope_theta)
         self.register_buffer("cos", cos, persistent=False)
@@ -207,9 +218,9 @@ class Qwen2Model(nn.Module):
 
 
 class Qwen2ForCausalLM(nn.Module):
-    def __init__(self, cfg: Config, max_len: int = 2048):
+    def __init__(self, cfg: Config, use_custom_kernel: bool, max_len: int = 2048):
         super().__init__()
-        self.model = Qwen2Model(cfg, max_len)
+        self.model = Qwen2Model(cfg, use_custom_kernel, max_len)
 
 
     def forward(self, input_ids: torch.Tensor, meta: ForwardMetadata, pool: PagedKVPool,

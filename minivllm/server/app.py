@@ -112,7 +112,7 @@ def create_app(engine: Engine, model_name: str) -> FastAPI:
         engine.start()
         router.start()
         yield
-        engine.stop()                                    # router exits once it reads the None sentinel
+        engine.stop()                                    # router exits once it reads the None from engine
 
     app = FastAPI(title="mini-vllm-adikeshn", lifespan=lifespan)
 

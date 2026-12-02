@@ -40,7 +40,7 @@ class Server:
             weights.commit()
 
         cfg = Config.from_json(f"{MODEL_DIR}/config.json")
-        model = load_model(MODEL_DIR, dtype=torch.bfloat16, device="cuda")
+        model = load_model(MODEL_DIR, use_custom_kernels=True, dtype=torch.bfloat16, device="cuda")
         tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
         engine = Engine(cfg, tokenizer, model, NUM_BLOCKS, max_len=model.model.get_buffer("cos").shape[0])
 
