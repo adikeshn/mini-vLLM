@@ -1,0 +1,65 @@
+{
+  "label": "engine, steps 3-4",
+  "url": "https://adikeshn--mini-vllm-server-serve.us-east.modal.run",
+  "model": "Qwen2.5-0.5B",
+  "input_len": 128,
+  "output_len": 128,
+  "levels": [
+    {
+      "concurrency": 1,
+      "num_requests": 16,
+      "failed": 0,
+      "seconds": 94.32804754190147,
+      "throughput": 21.71146391098849,
+      "ttft_p50_ms": 746.8809579731897,
+      "ttft_p99_ms": 861.6909276694059,
+      "itl_ms": 40.3428954026693,
+      "peak_gpu_memory_gb": 1.417557504,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    },
+    {
+      "concurrency": 4,
+      "num_requests": 16,
+      "failed": 0,
+      "seconds": 45.72241725004278,
+      "throughput": 42.12375713793212,
+      "ttft_p50_ms": 845.488146529533,
+      "ttft_p99_ms": 1107.1333561791107,
+      "itl_ms": 82.82618840611411,
+      "peak_gpu_memory_gb": 1.43348992,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 120.375,
+      "errors": []
+    },
+    {
+      "concurrency": 16,
+      "num_requests": 32,
+      "failed": 0,
+      "seconds": 73.04462595889345,
+      "throughput": 56.07530939107092,
+      "ttft_p50_ms": 1022.842833539471,
+      "ttft_p99_ms": 1106.1955844168551,
+      "itl_ms": 276.63111140545664,
+      "peak_gpu_memory_gb": 1.54156544,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    },
+    {
+      "concurrency": 64,
+      "num_requests": 128,
+      "failed": 0,
+      "seconds": 270.8383907920215,
+      "throughput": 60.493639591077674,
+      "ttft_p50_ms": 2464.310562470928,
+      "ttft_p99_ms": 2586.9172294042073,
+      "itl_ms": 1045.2470278690264,
+      "peak_gpu_memory_gb": 1.772207104,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    }
+  ]
+}
