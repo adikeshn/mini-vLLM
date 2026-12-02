@@ -1,5 +1,5 @@
 {
-  "label": "engine, steps 3-4",
+  "label": "engine-v1",
   "url": "https://adikeshn--mini-vllm-server-serve.us-east.modal.run",
   "model": "Qwen2.5-0.5B",
   "input_len": 128,

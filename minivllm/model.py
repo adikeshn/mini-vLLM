@@ -5,6 +5,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .kernels.rmsnorm import rmsnorm_triton
+from .kernels.paged_attention import paged_attention
 from .cache import PagedKVPool
 from .config import Config
 from .metadata import ForwardMetadata
@@ -88,9 +89,10 @@ def repeat_kv(x: torch.Tensor, n_rep: int) -> torch.Tensor:
     )
 
 class Attention(nn.Module):
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, use_custom_kernel: bool):
         super().__init__()
         self.cfg = cfg
+        self.use_custom_kernel = use_custom_kernel
         self.num_heads = cfg.num_attention_heads
         self.num_kv_heads = cfg.num_key_value_heads
         self.n_rep = self.num_heads // self.num_kv_heads
@@ -117,44 +119,66 @@ class Attention(nn.Module):
         flat_k = pool.k_pool[layer_i].view(-1, self.num_kv_heads, self.head_dim)
         flat_v = pool.v_pool[layer_i].view(-1, self.num_kv_heads, self.head_dim)
 
+        is_decode = T == len(meta.batch_metadata)   
+        # decode with the custom kernel: batched cache write + one paged attention launch
+        if is_decode and self.use_custom_kernel:
+
+            flat_k[meta.slot_mapping] = k[0].transpose(0, 1)
+            flat_v[meta.slot_mapping] = v[0].transpose(0, 1)
+
+            attn_out = paged_attention(q[0].transpose(0, 1),             # (num_seqs, n_heads, D)
+                                       pool.k_pool[layer_i],
+                                       pool.v_pool[layer_i],
+                                       meta.block_table,
+                                       meta.seq_len)
+            return self.o_proj(attn_out.reshape(B, T, H))
+
         full_attn_output = torch.zeros_like(x)
-        # adding new tokens to the cache
+
         for index, attn_metadata in enumerate(meta.batch_metadata):
 
             off_s, off_e = meta.offsets[index], meta.offsets[index + 1]
 
+            # adding new tokens to the cache
             flat_k[attn_metadata.slot_mapping] = k[0].transpose(0, 1)[off_s:off_e]
             flat_v[attn_metadata.slot_mapping] = v[0].transpose(0, 1)[off_s:off_e]
 
-            # selecting blocks for this sequence
-            k_attn = pool.k_pool[layer_i][attn_metadata.block_table]            # (n_blocks, bs, n_kv, D)
-            v_attn = pool.v_pool[layer_i][attn_metadata.block_table]
+            if not is_decode:
+                # prefill starts at position 0, so the fresh k/v are the whole sequence
+                q_s = q[:, :, off_s:off_e, :]                                 # (1, n_heads, S, D)
+                k_s = k[:, :, off_s:off_e, :]                                 # (1, n_kv, S, D)
+                v_s = v[:, :, off_s:off_e, :]
 
-            #flattening then selecting full sequence
-            k_attn = k_attn.reshape(-1, self.num_kv_heads, self.head_dim)[:attn_metadata.seq_len] # (S, n_kv, D)
-            v_attn = v_attn.reshape(-1, self.num_kv_heads, self.head_dim)[:attn_metadata.seq_len]
+                attn_output = F.scaled_dot_product_attention(q_s, k_s, v_s, is_causal=True, enable_gqa=True)
 
-            k_attn = k_attn.transpose(0, 1).unsqueeze(0)                    # (1, n_kv, S, D)
-            v_attn = v_attn.transpose(0, 1).unsqueeze(0)
+            else:
+                # old decode path: gather this sequence's blocks from the pool
+                k_attn = pool.k_pool[layer_i][attn_metadata.block_table]            # (n_blocks, bs, n_kv, D)
+                v_attn = pool.v_pool[layer_i][attn_metadata.block_table]
 
-            # Repeat KV heads
-            k_attn = repeat_kv(k_attn, self.n_rep)
-            v_attn = repeat_kv(v_attn, self.n_rep)
+                # flattening then selecting full sequence
+                k_attn = k_attn.reshape(-1, self.num_kv_heads, self.head_dim)[:attn_metadata.seq_len] # (S, n_kv, D)
+                v_attn = v_attn.reshape(-1, self.num_kv_heads, self.head_dim)[:attn_metadata.seq_len]
 
-            S = attn_metadata.seq_len                                   # total keys cached + new
-            q_attn = q[0, :, off_s:off_e, :]
+                k_attn = k_attn.transpose(0, 1).unsqueeze(0)                    # (1, n_kv, S, D)
+                v_attn = v_attn.transpose(0, 1).unsqueeze(0)
 
-            scores = (q_attn @ k_attn.transpose(-2, -1)) / math.sqrt(self.head_dim)
-            causal_mask = torch.triu(torch.ones((off_e - off_s, S), device=x.device, dtype=torch.bool), diagonal=attn_metadata.start + 1)
-            scores = scores.masked_fill(causal_mask, float("-inf"))
-            attn_weights = F.softmax(scores, dim=-1, dtype=torch.float32).to(q.dtype)
-            attn_output = attn_weights @ v_attn  # (B, num_heads, T, D)
+                # Repeat KV heads
+                k_attn = repeat_kv(k_attn, self.n_rep)
+                v_attn = repeat_kv(v_attn, self.n_rep)
 
-            # output projection
+                S = attn_metadata.seq_len                                   # total keys cached + new
+                q_attn = q[0, :, off_s:off_e, :]
+
+                scores = (q_attn @ k_attn.transpose(-2, -1)) / math.sqrt(self.head_dim)
+                causal_mask = torch.triu(torch.ones((off_e - off_s, S), device=x.device, dtype=torch.bool), diagonal=attn_metadata.start + 1)
+                scores = scores.masked_fill(causal_mask, float("-inf"))
+                attn_weights = F.softmax(scores, dim=-1, dtype=torch.float32).to(q.dtype)
+                attn_output = attn_weights @ v_attn  # (B, num_heads, T, D)
+
             attn_output = attn_output.transpose(1, 2).reshape(B, off_e - off_s, H) # (B, T, H)
 
             full_attn_output[0, off_s:off_e, :] = attn_output
-
 
         return self.o_proj(full_attn_output)
 
@@ -175,7 +199,7 @@ class DecoderLayer(nn.Module):
         super().__init__()
         self.input_layernorm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps, 
                                        use_custom_kernel=use_custom_kernel)
-        self.self_attn = Attention(cfg)
+        self.self_attn = Attention(cfg, use_custom_kernel)
         self.post_attention_layernorm = RMSNorm(cfg.hidden_size, eps=cfg.rms_norm_eps, 
                                                 use_custom_kernel=use_custom_kernel)
         self.mlp = MLP(cfg)

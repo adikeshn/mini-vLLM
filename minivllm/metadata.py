@@ -8,7 +8,7 @@ class AttnMetadata:
     slot_mapping: torch.Tensor   # (T,) long, GPU, flat pool slot for each new token
     block_table: torch.Tensor    # (n_blocks,) long, GPU, sequence's blocks in order
     start: int                   # position of the first new token
-    seq_len: int                 # start + T
+    seq_len: int                # start + T
 
 @dataclass
 class ForwardMetadata:
@@ -16,6 +16,10 @@ class ForwardMetadata:
     offsets: list[int] # offsets showing which position correspond to which sequence in batch
     positions: torch.Tensor # Position per token relative to its sequence (used in RoPE)
     last_idx: list[int] # every sequence last position in stacked sequence
+    seq_len: torch.Tensor
+    block_table: torch.Tensor
+    slot_mapping: torch.Tensor
+
 
 
 

@@ -2,6 +2,7 @@ import math
 import queue
 import threading
 from collections import deque
+from torch.nn.utils.rnn import pad_sequence
 
 import torch
 
@@ -140,7 +141,11 @@ class Engine:
             offsets=offset,
             last_idx=last_idx,
             positions=positions,
-        )
+            slot_mapping = torch.cat([m.slot_mapping for m in metadata_list]),             # all new tokens, packed order
+            seq_len = torch.tensor([m.seq_len for m in metadata_list], dtype=torch.int32, device=self.device),
+            block_table = pad_sequence([m.block_table for m in metadata_list],
+                                            batch_first=True, padding_value=-1).to(torch.int32)
+            )
 
         logits = self.model(stacked_tokens, metadata, self.pool, last_only=True)
         return logits, offset, still_running
