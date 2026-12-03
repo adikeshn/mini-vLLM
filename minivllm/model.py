@@ -4,8 +4,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .kernels.rmsnorm import rmsnorm_triton
-from .kernels.paged_attention import paged_attention
+try:
+    from .kernels.rmsnorm import rmsnorm_triton
+    from .kernels.paged_attention import paged_attention
+except ImportError:
+    rmsnorm_triton = paged_attention = None
 from .cache import PagedKVPool
 from .config import Config
 from .metadata import ForwardMetadata

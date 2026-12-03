@@ -34,7 +34,9 @@ class ByteTokenizer:
         ids = [b + 1 for b in text.encode()]
         return self._Out(torch.tensor([ids]) if return_tensors == "pt" else ids)
 
-    def decode(self, ids):
+    def decode(self, ids, skip_special_tokens=False):
+        if skip_special_tokens:
+            ids = [i for i in ids if i != EOS]
         return bytes((i - 1) % 256 for i in ids).decode(errors="replace")
 
 
@@ -94,7 +96,7 @@ def cfg(checkpoint):
 
 @pytest.fixture(scope="session")
 def model(checkpoint):
-    return load_model(checkpoint[0], dtype=torch.float32, device=DEVICE)
+    return load_model(checkpoint[0], use_custom_kernels=False, dtype=torch.float32, device=DEVICE)
 
 
 @pytest.fixture(scope="session")

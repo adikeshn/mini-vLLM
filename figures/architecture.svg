@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 650" width="1000" height="650" role="img" aria-labelledby="t d">
+  <title id="t">mini-vllm architecture</title>
+  <desc id="d">Clients send HTTP requests to a FastAPI server. The server validates each request, registers it with the router thread and puts it in the engine's inbox. The engine thread loops: intake, scheduling, batch building, the Qwen2 forward pass with Triton kernels on the GPU, and batched sampling. Results go to the outbox, where the router thread hands them back to the right request, which responds with JSON or a server-sent event stream.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .h  { font-size: 15px; font-weight: 600; }
+      .b  { font-size: 14px; font-weight: 600; }
+      .s  { font-size: 12px; }
+      .l  { font-size: 12px; fill: #5F5E5A; }
+      .ln { fill: none; stroke: #5F5E5A; stroke-width: 1.3; }
+      .dash { stroke-dasharray: 4 4; }
+      .gray  .z { fill: #F1EFE8; stroke: #888780; }  .gray  text { fill: #2C2C2A; }  .gray  .s { fill: #5F5E5A; }
+      .srv   .z { fill: #EEEDFE; stroke: #7F77DD; }  .srv   .i { fill: #FFFFFF; stroke: #AFA9EC; }
+      .srv   text { fill: #3C3489; }  .srv .s { fill: #534AB7; }
+      .eng   .z { fill: #E1F5EE; stroke: #1D9E75; }  .eng   .i { fill: #FFFFFF; stroke: #5DCAA5; }
+      .eng   text { fill: #085041; }  .eng .s { fill: #0F6E56; }
+      .gpu   .z { fill: #FAECE7; stroke: #D85A30; }  .gpu   .i { fill: #FFFFFF; stroke: #F0997B; }
+      .gpu   text { fill: #712B13; }  .gpu .s { fill: #993C1D; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="999" height="649" rx="16" fill="#FFFFFF" stroke="#D3D1C7"/>
+
+  <text x="30" y="40" font-size="19" font-weight="600" fill="#2C2C2A">mini-vllm architecture</text>
+
+  <!-- clients -->
+  <g class="gray">
+    <rect class="z" x="30" y="140" width="116" height="100" rx="10"/>
+    <text class="b" x="88" y="195" text-anchor="middle">Clients</text>
+  </g>
+
+  <!-- API server -->
+  <g class="srv">
+    <rect class="z" x="190" y="80" width="240" height="300" rx="14"/>
+    <text class="h" x="210" y="106">API server</text>
+
+    <rect class="i" x="210" y="140" width="200" height="56" rx="8"/>
+    <text class="b" x="310" y="173" text-anchor="middle">POST /v1/completions</text>
+
+    <rect class="i" x="210" y="212" width="200" height="56" rx="8"/>
+    <text class="b" x="310" y="245" text-anchor="middle">Validate request</text>
+
+    <rect class="i" x="210" y="300" width="200" height="56" rx="8"/>
+    <text class="b" x="310" y="333" text-anchor="middle">Respond</text>
+  </g>
+
+  <!-- router thread -->
+  <g class="gray">
+    <rect class="z" x="190" y="420" width="240" height="56" rx="8"/>
+    <text class="b" x="310" y="453" text-anchor="middle">Router thread</text>
+  </g>
+
+  <!-- engine thread -->
+  <g class="eng">
+    <rect class="z" x="530" y="80" width="440" height="400" rx="14"/>
+    <text class="h" x="550" y="106">Engine thread</text>
+
+    <rect class="i" x="550" y="140" width="250" height="50" rx="8"/>
+    <text class="b" x="675" y="170" text-anchor="middle">1  Intake</text>
+
+    <rect class="i" x="550" y="204" width="250" height="50" rx="8"/>
+    <text class="b" x="675" y="234" text-anchor="middle">2  Scheduler</text>
+
+    <rect class="i" x="550" y="268" width="250" height="50" rx="8"/>
+    <text class="b" x="675" y="298" text-anchor="middle">3  Batch builder</text>
+
+    <rect class="i" x="550" y="332" width="250" height="50" rx="8"/>
+    <text class="b" x="675" y="362" text-anchor="middle">4  Qwen2 forward</text>
+
+    <rect class="i" x="550" y="396" width="250" height="50" rx="8"/>
+    <text class="b" x="675" y="426" text-anchor="middle">5  Sample</text>
+
+    <text class="s" x="675" y="466" text-anchor="middle">↻ next step</text>
+
+    <rect class="i" x="820" y="140" width="130" height="56" rx="8"/>
+    <text class="b" x="885" y="173" text-anchor="middle">Sequences</text>
+
+    <rect class="i" x="820" y="212" width="130" height="56" rx="8"/>
+    <text class="b" x="885" y="245" text-anchor="middle">Metadata</text>
+
+    <rect class="i" x="820" y="284" width="130" height="56" rx="8"/>
+    <text class="b" x="885" y="317" text-anchor="middle">Block manager</text>
+  </g>
+
+  <!-- GPU -->
+  <g class="gpu">
+    <rect class="z" x="530" y="510" width="440" height="110" rx="14"/>
+    <text class="h" x="550" y="534">GPU</text>
+
+    <rect class="i" x="550" y="548" width="110" height="56" rx="8"/>
+    <text class="b" x="605" y="581" text-anchor="middle">Weights</text>
+
+    <rect class="i" x="672" y="548" width="130" height="56" rx="8"/>
+    <text class="b" x="737" y="581" text-anchor="middle">Triton kernels</text>
+
+    <rect class="i" x="814" y="548" width="136" height="56" rx="8"/>
+    <text class="b" x="882" y="581" text-anchor="middle">Paged KV pool</text>
+  </g>
+
+  <!-- legend -->
+  <g>
+    <path class="ln" d="M30 590 H58"/><text class="l" x="66" y="594">request data</text>
+    <path class="ln dash" d="M160 590 H188"/><text class="l" x="196" y="594">GPU access</text>
+  </g>
+
+  <!-- connectors -->
+  <path class="ln" d="M148 168 H206" marker-end="url(#a)"/>
+  <text class="l" x="170" y="160" text-anchor="middle">HTTP</text>
+
+  <path class="ln" d="M208 328 H88 V242" marker-end="url(#a)"/>
+  <text class="l" x="148" y="318" text-anchor="middle">JSON / SSE</text>
+
+  <path class="ln" d="M310 196 V208" marker-end="url(#a)"/>
+
+  <path class="ln" d="M412 236 H480 V165 H546" marker-end="url(#a)"/>
+  <text class="l" x="488" y="206">inbox</text>
+
+  <path class="ln" d="M412 256 H420 V416" marker-end="url(#a)"/>
+  <text class="l" x="436" y="334">register</text>
+
+  <path class="ln" d="M548 421 H470 V448 H434" marker-end="url(#a)"/>
+  <text class="l" x="478" y="442">outbox</text>
+
+  <path class="ln" d="M310 418 V360" marker-end="url(#a)"/>
+  <text class="l" x="318" y="403">request queue</text>
+
+  <path class="ln" d="M675 192 V201" marker-end="url(#a)"/>
+  <path class="ln" d="M675 256 V265" marker-end="url(#a)"/>
+  <path class="ln" d="M675 320 V329" marker-end="url(#a)"/>
+  <path class="ln" d="M675 384 V393" marker-end="url(#a)"/>
+
+  <path class="ln dash" d="M737 482 V545" marker-end="url(#a)"/>
+  <text class="l" x="745" y="500">forward pass</text>
+
+  <path class="ln dash" d="M882 342 V545" marker-end="url(#a)"/>
+  <text class="l" x="890" y="500">block ids</text>
+</svg>
+
