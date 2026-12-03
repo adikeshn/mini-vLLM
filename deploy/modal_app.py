@@ -34,17 +34,17 @@ class Server:
         from minivllm import Config, Engine, load_model
         from minivllm.server.app import create_app
 
-        # first cold start only: download the weights into the volume so later starts read from disk
+        # download the weights into the volume so later starts read from disk
         if not os.path.exists(f"{MODEL_DIR}/model.safetensors"):
             snapshot_download(repo_id=MODEL, local_dir=MODEL_DIR)
             weights.commit()
 
         cfg = Config.from_json(f"{MODEL_DIR}/config.json")
-        model = load_model(MODEL_DIR, use_custom_kernels=True, dtype=torch.bfloat16, device="cuda")
+        model = load_model(MODEL_DIR, use_custom_kernels=True, dtype=torch.bfloat16, device="cuda", quantize=True)
         tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
         engine = Engine(cfg, tokenizer, model, NUM_BLOCKS, max_len=model.model.get_buffer("cos").shape[0])
 
-        # create_app's lifespan starts the engine and router threads, and stops them when the container exits
+        # create_app's lifespan starts the engine and router threads, stops when the container exits
         self.web_app = create_app(engine, MODEL.split("/")[-1])
 
     @modal.asgi_app()

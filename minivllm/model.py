@@ -127,7 +127,7 @@ class Attention(nn.Module):
         flat_v[meta.slot_mapping] = v[0].transpose(0, 1)
 
         is_decode = T == len(meta.batch_metadata)
-        # decode with the custom kernel: one paged attention launch
+        # decode with the custom kernel
         if is_decode and self.use_custom_kernel:
 
             attn_out = paged_attention(q[0].transpose(0, 1),             # (num_seqs, n_heads, D)
@@ -144,15 +144,13 @@ class Attention(nn.Module):
             off_s, off_e = meta.offsets[index], meta.offsets[index + 1]
 
             if not is_decode:
-                # prefill starts at position 0, so the fresh k/v are the whole sequence
-                q_s = q[:, :, off_s:off_e, :]                                 # (1, n_heads, S, D)
-                k_s = k[:, :, off_s:off_e, :]                                 # (1, n_kv, S, D)
+                q_s = q[:, :, off_s:off_e, :]  # (1, n_heads, S, D)
+                k_s = k[:, :, off_s:off_e, :]  # (1, n_kv, S, D)
                 v_s = v[:, :, off_s:off_e, :]
 
                 attn_output = F.scaled_dot_product_attention(q_s, k_s, v_s, is_causal=True, enable_gqa=True)
 
             else:
-                # old decode path: gather this sequence's blocks from the pool
                 n_blocks = math.ceil(attn_metadata.seq_len / pool.block_size)
                 seq_blocks = meta.block_table[index, :n_blocks]
                 k_attn = pool.k_pool[layer_i][seq_blocks]            # (n_blocks, bs, n_kv, D)
