@@ -1,0 +1,176 @@
+{
+  "label": "mini-vllm, Triton kernels + int8",
+  "model_memory_gb": 0.6323712,
+  "perplexity": 17.509527361802327,
+  "perplexity_tokens": 65408,
+  "levels": [
+    {
+      "concurrency": 1,
+      "num_requests": 16,
+      "failed": 0,
+      "seconds": 80.693483356,
+      "throughput": 25.37999247057811,
+      "ttft_p50_ms": 47.0071444999931,
+      "ttft_p99_ms": 48.855051399995375,
+      "itl_ms": 39.33751084596459,
+      "peak_gpu_memory_gb": 1.04600576,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    },
+    {
+      "concurrency": 4,
+      "num_requests": 16,
+      "failed": 0,
+      "seconds": 21.097997848999995,
+      "throughput": 91.14608948977339,
+      "ttft_p50_ms": 102.38073699999006,
+      "ttft_p99_ms": 104.45169980001339,
+      "itl_ms": 40.74148278223392,
+      "peak_gpu_memory_gb": 1.065279488,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 120.1875,
+      "errors": []
+    },
+    {
+      "concurrency": 16,
+      "num_requests": 32,
+      "failed": 0,
+      "seconds": 11.80725447399999,
+      "throughput": 346.9053715255772,
+      "ttft_p50_ms": 165.02682249999623,
+      "ttft_p99_ms": 172.73706625000898,
+      "itl_ms": 45.139889781742106,
+      "peak_gpu_memory_gb": 1.183379968,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    },
+    {
+      "concurrency": 64,
+      "num_requests": 128,
+      "failed": 0,
+      "seconds": 20.694866225,
+      "throughput": 785.6537859789911,
+      "ttft_p50_ms": 796.0029449999979,
+      "ttft_p99_ms": 930.1953859600028,
+      "itl_ms": 75.46642700802782,
+      "peak_gpu_memory_gb": 1.648344576,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 127.0234375,
+      "errors": []
+    }
+  ],
+  "greedy_sample": " Paris. It is the largest city in Europe and the second largest in the world",
+  "matmul_bench": [
+    {
+      "layers": "k_proj/v_proj",
+      "N": 128,
+      "K": 896,
+      "M": 1,
+      "bf16_us": 9.855311884674974,
+      "int8_us": 9.37353850823346,
+      "speedup": 1.0513971725851807
+    },
+    {
+      "layers": "k_proj/v_proj",
+      "N": 128,
+      "K": 896,
+      "M": 16,
+      "bf16_us": 13.906285739862003,
+      "int8_us": 8.980395727801127,
+      "speedup": 1.5485159186038444
+    },
+    {
+      "layers": "k_proj/v_proj",
+      "N": 128,
+      "K": 896,
+      "M": 64,
+      "bf16_us": 12.961758331364983,
+      "int8_us": 11.265758353357132,
+      "speedup": 1.1505446792671932
+    },
+    {
+      "layers": "o_proj/q_proj",
+      "N": 896,
+      "K": 896,
+      "M": 1,
+      "bf16_us": 21.630593299210727,
+      "int8_us": 12.399824407811348,
+      "speedup": 1.7444273876640057
+    },
+    {
+      "layers": "o_proj/q_proj",
+      "N": 896,
+      "K": 896,
+      "M": 16,
+      "bf16_us": 20.841142469710046,
+      "int8_us": 13.122109972595513,
+      "speedup": 1.588246289143676
+    },
+    {
+      "layers": "o_proj/q_proj",
+      "N": 896,
+      "K": 896,
+      "M": 64,
+      "bf16_us": 22.774505746233594,
+      "int8_us": 14.470329692403038,
+      "speedup": 1.5738760781788041
+    },
+    {
+      "layers": "down_proj",
+      "N": 896,
+      "K": 4864,
+      "M": 1,
+      "bf16_us": 56.60727323794907,
+      "int8_us": 35.26115628580252,
+      "speedup": 1.6053720070643658
+    },
+    {
+      "layers": "down_proj",
+      "N": 896,
+      "K": 4864,
+      "M": 16,
+      "bf16_us": 64.43890853022988,
+      "int8_us": 36.32888971931404,
+      "speedup": 1.7737648749549126
+    },
+    {
+      "layers": "down_proj",
+      "N": 896,
+      "K": 4864,
+      "M": 64,
+      "bf16_us": 62.99038101615531,
+      "int8_us": 41.29848803083102,
+      "speedup": 1.5252466620359177
+    },
+    {
+      "layers": "gate_proj/up_proj",
+      "N": 4864,
+      "K": 896,
+      "M": 1,
+      "bf16_us": 60.662545983425595,
+      "int8_us": 34.34880036446783,
+      "speedup": 1.766074661698464
+    },
+    {
+      "layers": "gate_proj/up_proj",
+      "N": 4864,
+      "K": 896,
+      "M": 16,
+      "bf16_us": 56.21573073642977,
+      "int8_us": 34.23608914017677,
+      "speedup": 1.6420021138004173
+    },
+    {
+      "layers": "gate_proj/up_proj",
+      "N": 4864,
+      "K": 896,
+      "M": 64,
+      "bf16_us": 60.80836451358416,
+      "int8_us": 37.579023134377266,
+      "speedup": 1.6181464934876582
+    }
+  ],
+  "gpu": "NVIDIA L4"
+}

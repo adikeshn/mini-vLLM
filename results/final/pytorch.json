@@ -1,0 +1,66 @@
+{
+  "label": "mini-vllm, PyTorch attention",
+  "model_memory_gb": 0.996845568,
+  "perplexity": 17.4619212441982,
+  "perplexity_tokens": 65408,
+  "levels": [
+    {
+      "concurrency": 1,
+      "num_requests": 16,
+      "failed": 0,
+      "seconds": 58.008577349999996,
+      "throughput": 35.305123717191115,
+      "ttft_p50_ms": 26.814852499999375,
+      "ttft_p99_ms": 29.099496450000828,
+      "itl_ms": 28.330998009350395,
+      "peak_gpu_memory_gb": 1.417558016,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    },
+    {
+      "concurrency": 4,
+      "num_requests": 16,
+      "failed": 0,
+      "seconds": 28.07963782200001,
+      "throughput": 72.93541366104873,
+      "ttft_p50_ms": 57.042566999996325,
+      "ttft_p99_ms": 59.316274050004836,
+      "itl_ms": 54.855029304625994,
+      "peak_gpu_memory_gb": 1.433489408,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    },
+    {
+      "concurrency": 16,
+      "num_requests": 32,
+      "failed": 0,
+      "seconds": 40.58077277999999,
+      "throughput": 100.93449974956344,
+      "ttft_p50_ms": 114.37752749999675,
+      "ttft_p99_ms": 116.03210008999667,
+      "itl_ms": 158.83248625885824,
+      "peak_gpu_memory_gb": 1.546936832,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    },
+    {
+      "concurrency": 64,
+      "num_requests": 128,
+      "failed": 0,
+      "seconds": 145.05313093600003,
+      "throughput": 112.95171565258323,
+      "ttft_p50_ms": 418.0664384999915,
+      "ttft_p99_ms": 564.6211992500008,
+      "itl_ms": 567.1048191799334,
+      "peak_gpu_memory_gb": 2.012818944,
+      "mean_prompt_tokens": 128.0,
+      "mean_output_tokens": 128.0,
+      "errors": []
+    }
+  ],
+  "greedy_sample": " Paris. It is the largest city in Europe and the third largest in the world",
+  "gpu": "NVIDIA L4"
+}

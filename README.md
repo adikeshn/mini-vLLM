@@ -1,12 +1,19 @@
 # mini-vllm
 
 A from-scratch LLM serving engine for Qwen2 models, in PyTorch and Triton. It has a hand-written forward pass,
-a paged KV cache, continuous batching with preemption, custom Triton kernels, and an OpenAI-compatible API
-deployed on Modal.
+a paged KV cache, continuous batching with preemption, custom Triton kernels, int8 weight quantization, and
+an OpenAI-compatible streaming API deployed on Modal.
 
-**Headline:** on one L4 GPU, the Triton kernels and batched step pipeline raised throughput at 64 concurrent
-requests from **60 to 637 tokens/s (10.5x)**. They also cut the per-sequence cost of each decode step from
-about **16 ms to about 1 ms**.
+**Highlights** (Qwen2.5-0.5B on one NVIDIA L4)
+
+- **10.3x throughput** at 64 concurrent requests from the Triton kernels (113 → 1,160 output tokens/s).
+  Inter-token latency fell from 567 to 51 ms.
+- **~25x lower per-sequence decode cost:** each extra sequence now adds 0.35 ms to a decode step, down from
+  8.6 ms.
+- **int8 weights:** 37% less model memory (1.00 → 0.63 GB) for a +0.3% change in WikiText-2 perplexity.
+  The fused W8A16 Triton matmul runs 1.5–1.8x faster than bf16 cuBLAS on the main layer shapes.
+- **104 tests pass on the real model and GPU,** including logit parity with Hugging Face and
+  batched-equals-solo checks.
 
 ![mini-vllm architecture](figures/architecture.svg)
 
@@ -38,7 +45,16 @@ about **16 ms to about 1 ms**.
   the block table, with no gather copies, and uses an online softmax.
 - _Fused RMSNorm:_ one kernel in place of about 7 PyTorch ops per norm. It computes in fp32 and casts to the
   output dtype.
+- _W8A16 matmul:_ int8 weights are converted to bf16 inside the kernel, multiplied with `tl.dot`, then
+  scaled once per output row. The kernel is autotuned per layer shape.
 - Prefill uses PyTorch's `scaled_dot_product_attention`.
+
+**int8 weight-only quantization**
+
+- Every decoder linear layer (q, k, v, o, gate, up, down) is quantized at load time: symmetric int8 with one
+  fp32 scale per output row. Activations stay in bf16.
+- The embedding and tied `lm_head` stay in bf16.
+- Turned on with `load_model(..., quantize=True)`.
 
 **Batched step pipeline**
 
@@ -64,27 +80,47 @@ about **16 ms to about 1 ms**.
 
 - Qwen2.5-0.5B in bf16 on one NVIDIA L4 (Modal).
 - Every request has a ~128-token prompt and asks for 128 tokens, with greedy decoding.
-- B clients each stream a request, then immediately send the next, so B requests are always in flight.
-- Measured with `tests/benchmark.py`. Raw results are in `results/`.
+- B clients each stream a request, then immediately send the next, so B requests are always in flight. The
+  client runs in the same container as the server.
 
-| B   | Throughput (tok/s) | Speedup | Inter-token latency (ms) | TTFT p50 (ms) | Peak GPU memory (GB) |
-| --- | ------------------ | ------- | ------------------------ | ------------- | -------------------- |
-| 1   | 22 → 31            | 1.4x    | 40.3 → 26.6              | 747 → 731     | 1.42 → 1.42          |
-| 4   | 42 → 111           | 2.6x    | 82.8 → 29.3              | 845 → 825     | 1.43 → 1.43          |
-| 16  | 56 → 351           | 6.3x    | 276.6 → 37.9             | 1023 → 856    | 1.54 → 1.49          |
-| 64  | 60 → 637           | 10.5x   | 1045.2 → 90.2            | 2464 → 1164   | 1.77 → 1.64          |
+### Triton kernels vs PyTorch attention
 
-_v1 (left of each arrow):_ PyTorch attention with a Python loop over sequences.
-_v2 (right of each arrow):_ Triton kernels plus the batched metadata and sampling.
+| Concurrent requests (B) | Throughput, PyTorch (tok/s) | Throughput, Triton (tok/s) | Speedup |
+| --- | --- | --- | --- |
+| 1  | 35  | 35    | 1.0x  |
+| 4  | 73  | 128   | 1.8x  |
+| 16 | 101 | 447   | 4.4x  |
+| 64 | 113 | 1,160 | 10.3x |
 
-**What the numbers show**
 
-- **Step time.** Inter-token latency is the time per decode step, and it fits a simple model:
-  - v1: step ≈ 40 ms + 16 ms × (B − 1)
-  - v2: step ≈ 27 ms + 1 ms × (B − 1)
 
-  In v1, every extra sequence added Python and kernel-launch overhead in each layer, so throughput levelled
-  off at about 60 tok/s. In v2, adding sequences is nearly free.
+The inter-token latency is the time per decode step:
+
+| | B = 1 | B = 64 |
+| --- | --- | --- |
+| PyTorch attention | 28.3 ms | 567 ms |
+| Triton kernels | 28.5 ms | 50.6 ms |
+
+
+### int8 weight-only quantization
+
+| | bf16 | int8 | Change |
+| --- | --- | --- | --- |
+| Model memory | 1.00 GB | 0.63 GB | −37% |
+| WikiText-2 perplexity (~65k tokens) | 17.463 | 17.510 | +0.3% |
+| Greedy output for "The capital of France is" | " Paris. It is the largest city in Europe…" | identical | — |
+
+**W8A16 kernel vs bf16 `F.linear` (cuBLAS).** Kernel time only
+
+| Layers | Shape (N × K) | M = 1 | M = 16 | M = 64 |
+| --- | --- | --- | --- | --- |
+| gate_proj / up_proj | 4864 × 896 | 1.77x | 1.64x | 1.62x |
+| down_proj | 896 × 4864 | 1.61x | 1.77x | 1.53x |
+| q_proj / o_proj | 896 × 896 | 1.74x | 1.59x | 1.57x |
+| k_proj / v_proj | 128 × 896 | 1.05x | 1.55x | 1.15x |
+
+Decode is limited by memory bandwidth, so halving the weight bytes is where the kernel speedup comes.
+
 
 ## Quickstart
 
@@ -97,7 +133,8 @@ from minivllm import Config, Engine, download, load_model
 
 model_dir = download()                                    # Qwen/Qwen2.5-0.5B
 cfg = Config.from_json(f"{model_dir}/config.json")
-model = load_model(model_dir, use_custom_kernels=True, dtype=torch.bfloat16, device="cuda")
+model = load_model(model_dir, use_custom_kernels=True, dtype=torch.bfloat16, device="cuda",
+                   quantize=False)                        # quantize=True for int8 weights
 tokenizer = AutoTokenizer.from_pretrained(model_dir)
 
 engine = Engine(cfg, tokenizer, model, num_blocks=2048)
@@ -134,11 +171,17 @@ print(client.completions.create(model="Qwen2.5-0.5B", prompt="The capital of Fra
                                 max_tokens=20).choices[0].text)
 ```
 
-**Check and benchmark a running server**
+**Benchmark a running server**
 
 ```bash
 python tests/smoke_test.py <url>                         # endpoints, streaming, seeds, errors, batching
 python tests/benchmark.py <url> --label "my run"         # throughput, TTFT, ITL, memory at B = 1, 4, 16, 64
+```
+
+**Reproduce every number in this README**
+
+```bash
+modal run deploy/final_eval.py        # tests, serving benchmarks, perplexity, memory, kernel timings
 ```
 
 ## Tests
@@ -148,38 +191,41 @@ MINIVLLM_TINY=1 pytest      # tiny random Qwen2 with a byte tokenizer, runs on C
 pytest                      # real Qwen2.5-0.5B against Hugging Face (downloads ~1 GB, needs a GPU)
 ```
 
-- **Parity:** logits match Hugging Face in fp32, through both prefill and the paged decode path, including
-  block boundaries and block size 1.
-- **Engine:** batched output equals running each request alone, plus staggered arrivals, preemption,
-  streaming, seeded sampling, request limits and the engine thread.
-- **Server:** response shapes, streaming, errors, concurrent requests, and engine-crash handling.
-
-The correctness tests run the PyTorch path in fp32. The Triton kernels need a CUDA GPU and are checked
-against that path separately.
+| File | What it checks |
+| --- | --- |
+| `test_parity.py` | Logits match Hugging Face in fp32, through prefill and the paged decode path, including block boundaries and block size 1 |
+| `test_engine.py` | Batched output equals solo runs; staggered arrivals, preemption, streaming, seeded sampling, request limits, the engine thread |
+| `test_server.py` | OpenAI response shapes, streaming, errors, concurrent requests, engine-crash handling |
+| `test_kernels.py` | Paged attention and RMSNorm against the PyTorch path; the engine with kernels on vs off (GPU only) |
+| `test_quant.py` | int8 round trip, `Int8Linear`, the quantized model vs bf16, and the W8A16 kernel (GPU only) |
 
 ## Layout
 
 ```
 minivllm/
   model.py        Qwen2 forward pass (PyTorch path + Triton kernels)
+  quant.py        int8 per-row quantization, Int8Linear, quantize_model
   kernels/
     paged_attention.py   decode attention over the paged KV pool
     rmsnorm.py           fused RMSNorm
+    int8_matmul.py       fused W8A16 matmul
   cache.py        PagedKVPool (GPU blocks) and BlockManager (free list)
   metadata.py     batched slot mapping, block tables, positions
   sequence.py     Sequence (one request) and StreamEvent
   engine.py       scheduler, batching, preemption, sampling, engine thread
-  loader.py       download and load the checkpoint
+  loader.py       download and load the checkpoint (optionally quantized)
   config.py       Config read from config.json
   server/
     protocol.py   OpenAI request/response shapes
     app.py        FastAPI app, outbox router, streaming
 deploy/
   modal_app.py    Modal deployment (one L4 container)
+  final_eval.py   one-command evaluation behind every number in this README
 tests/
-  test_parity.py, test_engine.py, test_server.py
+  test_parity.py, test_engine.py, test_server.py, test_kernels.py, test_quant.py
   smoke_test.py   end-to-end checks against a live server
   benchmark.py    throughput / latency / memory benchmark
-results/          benchmark JSON (engine_v1, engine_v2)
-docs/figures/     architecture diagram
+results/          benchmark JSON; final/ holds the results above
+figures/          architecture diagram
 ```
+

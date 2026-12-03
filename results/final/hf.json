@@ -1,0 +1,41 @@
+{
+  "label": "HF generate, static batch",
+  "levels": [
+    {
+      "concurrency": 1,
+      "seconds": 2.5575073820000007,
+      "throughput": 50.04873139404294,
+      "ttft_p50_ms": 48.988531999999196,
+      "ttft_p99_ms": 48.988531999999196,
+      "itl_ms": 19.75211692913387,
+      "peak_gpu_memory_gb": 1.010910208
+    },
+    {
+      "concurrency": 4,
+      "seconds": 2.6833829719999986,
+      "throughput": 190.8039237568808,
+      "ttft_p50_ms": 25.66673300000133,
+      "ttft_p99_ms": 25.66673300000133,
+      "itl_ms": 20.92689951968502,
+      "peak_gpu_memory_gb": 1.024914432
+    },
+    {
+      "concurrency": 16,
+      "seconds": 2.789087010000003,
+      "throughput": 734.290465896938,
+      "ttft_p50_ms": 36.32132799999965,
+      "ttft_p99_ms": 36.32132799999965,
+      "itl_ms": 21.675320330708686,
+      "peak_gpu_memory_gb": 1.101733376
+    },
+    {
+      "concurrency": 64,
+      "seconds": 2.9954194570000006,
+      "throughput": 2734.8423543340823,
+      "ttft_p50_ms": 185.063410999998,
+      "ttft_p99_ms": 185.063410999998,
+      "itl_ms": 22.128787763779545,
+      "peak_gpu_memory_gb": 1.41561344
+    }
+  ]
+}
