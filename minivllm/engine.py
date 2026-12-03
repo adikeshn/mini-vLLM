@@ -2,13 +2,12 @@ import math
 import queue
 import threading
 from collections import deque
-from torch.nn.utils.rnn import pad_sequence
 
 import torch
 
 from .cache import BlockManager, OutOfBlockError, PagedKVPool
 from .config import Config
-from .metadata import ForwardMetadata, build_attn_metadata
+from .metadata import build_forward_metadata
 from .sequence import Sequence, StreamEvent
 
 
@@ -79,22 +78,16 @@ class Engine:
             self.stop_flag.set()
 
 
-
+    # allocates new blocks as needed, stacks and builds metadata then runs model
     def run_batch(self, seq_list):
 
         token_list = []
-        metadata_list = []
-        last_idx = []
-        offset = []
-        relative_positions = []
 
         # array storing the sequences with enough blocks, this is here to fix
         # deadlocks caused by an OutOfBlock error caused during decode
         still_running = []
 
-        running_start = 0
-
-        for index, seq in enumerate(seq_list):
+        for seq in seq_list:
 
             needed = math.ceil((seq.num_cached + 1) / self.pool.block_size)
             preempted = False
@@ -116,47 +109,30 @@ class Engine:
                 continue
 
             still_running.append(seq)
-            next_ids = seq.token_ids[seq.num_cached:]
-            token_length = len(next_ids)
-            token_list += next_ids
-            last_idx.append(len(token_list) - 1)
-            relative_positions.extend(list(range(seq.num_cached, seq.num_cached + len(next_ids))))
+            token_list += seq.token_ids[seq.num_cached:]
 
-            metadata_list.append(build_attn_metadata(seq, token_length, self.pool.block_size, self.device))
-
-            offset.append(running_start)
-            running_start += token_length
-
-        offset.append(running_start)
+        if not still_running:
+            return None, [0], still_running
 
         #place token sequences in the batch one after another
-        positions = torch.tensor(relative_positions, dtype=torch.long, device=self.device)
-
-        stacked_tokens = torch.tensor(token_list, dtype=torch.long, device=self.device)
-        stacked_tokens = stacked_tokens.unsqueeze(0)
-
-
-        metadata = ForwardMetadata(
-            batch_metadata = metadata_list,
-            offsets=offset,
-            last_idx=last_idx,
-            positions=positions,
-            slot_mapping = torch.cat([m.slot_mapping for m in metadata_list]),             # all new tokens, packed order
-            seq_len = torch.tensor([m.seq_len for m in metadata_list], dtype=torch.int32, device=self.device),
-            block_table = pad_sequence([m.block_table for m in metadata_list],
-                                            batch_first=True, padding_value=-1).to(torch.int32)
-            )
+        stacked_tokens = torch.tensor(token_list, dtype=torch.long, device=self.device).unsqueeze(0)
+        metadata = build_forward_metadata(still_running, self.pool.block_size, self.device)
 
         logits = self.model(stacked_tokens, metadata, self.pool, last_only=True)
-        return logits, offset, still_running
+        return logits, metadata.offsets, still_running
 
-
+    
     def update_engine_state(self, seq_list, logits, offset):
         returned, running = [], []
+        if not seq_list:
+            return returned, running
+
+        next_ids = self.sample(seq_list, logits)
+
         for index, seq in enumerate(seq_list):
 
             off_s, off_e = offset[index], offset[index + 1]
-            next_id = self.sample(seq.generator, logits[:, index:index+1, :], seq.temperature, seq.top_p).item()
+            next_id = next_ids[index]
             seq.num_cached += off_e - off_s
             seq.token_ids.append(next_id)
 
@@ -203,20 +179,27 @@ class Engine:
 
         return []
 
-    def sample(self, generator, logits, temperature=0.0, top_p=1.0):
-        logits = logits[:, -1].float()
-        if temperature == 0:
-            return logits.argmax(-1, keepdim=True)
+    def sample(self, seq_list, logits):
+        logits = logits[0].float()
+        next_ids = logits.argmax(-1)
 
-        probs = torch.softmax(logits / temperature, dim=-1)
-        if top_p < 1.0:
-            sorted_p, idx = probs.sort(dim=-1, descending=True)
-            cum = sorted_p.cumsum(-1)
-            sorted_p[cum - sorted_p > top_p] = 0.0
+        sampled = [i for i, seq in enumerate(seq_list) if seq.temperature != 0]
+        if sampled:
+            rows = torch.tensor(sampled, dtype=torch.long, device=self.device)
+            temps = torch.tensor([seq_list[i].temperature for i in sampled], device=self.device).unsqueeze(1)
+            probs = torch.softmax(logits[rows] / temps, dim=-1)
 
-            probs = torch.zeros_like(probs).scatter(-1, idx, sorted_p)
+            if any(seq_list[i].top_p < 1.0 for i in sampled):
+                top_p = torch.tensor([seq_list[i].top_p for i in sampled], device=self.device).unsqueeze(1)
+                sorted_p, idx = probs.sort(dim=-1, descending=True)
+                cum = sorted_p.cumsum(-1)
+                sorted_p[(cum - sorted_p > top_p) & (top_p < 1.0)] = 0.0
+                probs = torch.zeros_like(probs).scatter(-1, idx, sorted_p)
 
-        return torch.multinomial(probs, 1, generator=generator)
+            for j, i in enumerate(sampled):
+                next_ids[i] = torch.multinomial(probs[j], 1, generator=seq_list[i].generator)[0]
+
+        return next_ids.tolist()
 
     def make_sequence(self, prompt, temperature=0.0, top_p=1.0, max_new_tokens=200, seed=None, stream=False):
 

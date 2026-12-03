@@ -166,15 +166,24 @@ async def run_level(url: str, model: str, concurrency: int, prompts: list[str], 
 async def wait_until_ready(url: str, timeout: float = 600):
     """Wait out a cold start, then return the served model name."""
     start = time.time()
+    print(f"waiting for {url}/v1/models ...", flush=True)
     async with httpx.AsyncClient(timeout=60) as client:
         while time.time() - start < timeout:
             try:
                 r = await client.get(f"{url}/v1/models")
                 if r.status_code == 200:
-                    print(f"server ready after {time.time() - start:.0f}s")
-                    return r.json()["data"][0]["id"]
-            except httpx.HTTPError:
-                pass
+                    try:
+                        model = r.json()["data"][0]["id"]
+                    except (ValueError, KeyError, IndexError):
+                        print(f"  [{time.time() - start:.0f}s] got 200 but not an OpenAI /v1/models response; "
+                              "is this the server URL (*.modal.run)?", flush=True)
+                    else:
+                        print(f"server ready after {time.time() - start:.0f}s, model {model}", flush=True)
+                        return model
+                else:
+                    print(f"  [{time.time() - start:.0f}s] HTTP {r.status_code}, retrying", flush=True)
+            except httpx.HTTPError as e:
+                print(f"  [{time.time() - start:.0f}s] {type(e).__name__}, retrying", flush=True)
             await asyncio.sleep(3)
     raise SystemExit("server never became ready")
 
@@ -198,6 +207,7 @@ async def main():
     model = args.model or listed
 
     # warm-up: first requests pay one-time costs (CUDA init, allocator growth) that aren't part of steady state
+    print("warming up ...", flush=True)
     await run_level(url, model, 2, make_prompts(4, args.input_len, seed=-1), 16)
 
     levels = []

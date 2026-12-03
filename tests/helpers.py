@@ -3,7 +3,7 @@ import math
 
 import torch
 
-from minivllm import ForwardMetadata, Sequence, StreamEvent, build_attn_metadata
+from minivllm import Sequence, StreamEvent, build_forward_metadata
 
 
 def add_ids(engine, ids, max_new_tokens, stream=False, temperature=0.0, top_p=1.0, seed=0):
@@ -62,13 +62,7 @@ def paged_logits(engine, ids):
     seq = Sequence(list(ids), 1, 0.0, 1.0, None)
     seq.add_to_table(engine.manager.allocate(math.ceil(len(ids) / engine.pool.block_size)))
     try:
-        meta = build_attn_metadata(seq, len(ids), engine.pool.block_size, engine.device)
-        forward_meta = ForwardMetadata(
-            batch_metadata=[meta],
-            offsets=[0, len(ids)],
-            positions=torch.arange(len(ids), device=engine.device),
-            last_idx=[len(ids) - 1],
-        )
+        forward_meta = build_forward_metadata([seq], engine.pool.block_size, engine.device)
         x = torch.tensor([ids], dtype=torch.long, device=engine.device)
         return engine.model(x, forward_meta, engine.pool, last_only=False)
     finally:

@@ -119,12 +119,13 @@ class Attention(nn.Module):
         flat_k = pool.k_pool[layer_i].view(-1, self.num_kv_heads, self.head_dim)
         flat_v = pool.v_pool[layer_i].view(-1, self.num_kv_heads, self.head_dim)
 
-        is_decode = T == len(meta.batch_metadata)   
-        # decode with the custom kernel: batched cache write + one paged attention launch
-        if is_decode and self.use_custom_kernel:
+        # adding new tokens to the cache
+        flat_k[meta.slot_mapping] = k[0].transpose(0, 1)
+        flat_v[meta.slot_mapping] = v[0].transpose(0, 1)
 
-            flat_k[meta.slot_mapping] = k[0].transpose(0, 1)
-            flat_v[meta.slot_mapping] = v[0].transpose(0, 1)
+        is_decode = T == len(meta.batch_metadata)
+        # decode with the custom kernel: one paged attention launch
+        if is_decode and self.use_custom_kernel:
 
             attn_out = paged_attention(q[0].transpose(0, 1),             # (num_seqs, n_heads, D)
                                        pool.k_pool[layer_i],
@@ -139,10 +140,6 @@ class Attention(nn.Module):
 
             off_s, off_e = meta.offsets[index], meta.offsets[index + 1]
 
-            # adding new tokens to the cache
-            flat_k[attn_metadata.slot_mapping] = k[0].transpose(0, 1)[off_s:off_e]
-            flat_v[attn_metadata.slot_mapping] = v[0].transpose(0, 1)[off_s:off_e]
-
             if not is_decode:
                 # prefill starts at position 0, so the fresh k/v are the whole sequence
                 q_s = q[:, :, off_s:off_e, :]                                 # (1, n_heads, S, D)
@@ -153,8 +150,10 @@ class Attention(nn.Module):
 
             else:
                 # old decode path: gather this sequence's blocks from the pool
-                k_attn = pool.k_pool[layer_i][attn_metadata.block_table]            # (n_blocks, bs, n_kv, D)
-                v_attn = pool.v_pool[layer_i][attn_metadata.block_table]
+                n_blocks = math.ceil(attn_metadata.seq_len / pool.block_size)
+                seq_blocks = meta.block_table[index, :n_blocks]
+                k_attn = pool.k_pool[layer_i][seq_blocks]            # (n_blocks, bs, n_kv, D)
+                v_attn = pool.v_pool[layer_i][seq_blocks]
 
                 # flattening then selecting full sequence
                 k_attn = k_attn.reshape(-1, self.num_kv_heads, self.head_dim)[:attn_metadata.seq_len] # (S, n_kv, D)
